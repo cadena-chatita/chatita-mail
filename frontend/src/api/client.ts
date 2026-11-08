@@ -170,6 +170,11 @@ export async function updateTask(id: string, status: string): Promise<Task> {
   return data;
 }
 
+export async function updateCommitment(id: string, status: string): Promise<Commitment> {
+  const { data } = await api.patch<Commitment>(`/commitments/${id}`, { status });
+  return data;
+}
+
 // ── Phase 2: Composer (summaries + reply drafts) ───────────
 export interface EmailSummary {
   tldr: string;

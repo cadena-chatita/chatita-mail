@@ -81,7 +81,7 @@ class InboxStats(BaseModel):
 # ── Phase 2: Tasks & Commitments ────────────────────────────
 class TaskOut(BaseModel):
     id: str
-    email_id: str
+    email_id: str | None = None  # Google Tasks rows have no originating email (entities.py 2026-10-26)
     description: str
     task_type: str | None = None
     priority: str | None = None
@@ -90,6 +90,7 @@ class TaskOut(BaseModel):
     created_at: datetime | None = None
     completed_at: datetime | None = None
     closed_via: str | None = None
+    source: str | None = None  # email | google
 
     model_config = {"from_attributes": True}
 

@@ -67,7 +67,7 @@ export interface Attachment {
 
 export interface Task {
   id: string;
-  email_id: string;
+  email_id: string | null;
   description: string;
   task_type: string | null;
   priority: string | null;
@@ -76,6 +76,7 @@ export interface Task {
   created_at: string | null;
   completed_at?: string | null;
   closed_via?: string | null;
+  source?: string | null;
 }
 
 export interface TaskCounts {

@@ -1,6 +1,6 @@
 // Full calendar (Google-Calendar-class): month / week / day / agenda, filters by calendar and by case, search,
 // create and edit with Google Meet or Zoom. Events carrying a case are colored with the case's color.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { addMonths, eachDayOfInterval, addDays, format, formatISO, isSameDay, isSameMonth, isToday, startOfMonth } from "date-fns";
 import { es } from "date-fns/locale";
@@ -45,7 +45,21 @@ export default function CalendarView() {
   const [onlyCase, setOnlyCase] = useState<string | null>(null);
   const [onlyWithCase, setOnlyWithCase] = useState(false);
   const [q, setQ] = useState("");
-  const [panel, setPanel] = useState(window.innerWidth >= 1024);
+  // The filter rail auto-collapses when the embed shrinks (e.g. the workspace
+  // inspector opens next to the Mail iframe); a manual tap on the filter button
+  // pins the user's choice for the session.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(() => window.innerWidth >= 1100);
+  const [panelPref, setPanelPref] = useState<boolean | null>(null);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((es) => setWide(es[0].contentRect.width >= 1100));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const panel = panelPref ?? wide;
+  const togglePanel = () => setPanelPref((p) => !(p ?? wide));
   const [picked, setPicked] = useState<CalEvent | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirmDel, setConfirmDel] = useState<CalEvent | null>(null);
@@ -83,7 +97,7 @@ export default function CalendarView() {
   const toggleCal = (n: string) => setHidden((h) => (h.includes(n) ? h.filter((x) => x !== n) : [...h, n]));
 
   return (
-    <div className="flex min-h-0 flex-1 bg-white" data-testid="calendar-root">
+    <div ref={rootRef} className="flex min-h-0 flex-1 bg-white" data-testid="calendar-root">
       {panel && (
         <aside className="hidden w-60 shrink-0 space-y-4 overflow-y-auto border-r border-slate-200 bg-slate-50/70 p-3 md:block" aria-label="Filtros del calendario">
           <button onClick={() => create(new Date())} className="flex w-full items-center justify-center gap-2 rounded-full bg-indigo-600 px-4 py-2 text-sm font-medium text-white shadow hover:bg-indigo-500"><Plus size={16} /> Crear</button>
@@ -106,7 +120,7 @@ export default function CalendarView() {
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2">
-          <button onClick={() => setPanel((p) => !p)} aria-label="Filtros" className="rounded p-1.5 text-slate-600 hover:bg-slate-100"><Filter size={16} /></button>
+          <button onClick={togglePanel} aria-label="Filtros" className="rounded p-1.5 text-slate-600 hover:bg-slate-100"><Filter size={16} /></button>
           <button onClick={() => setCursor(new Date())} className="rounded-md border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50">Hoy</button>
           <button aria-label="Anterior" onClick={() => setCursor(shift(view, cursor, -1))} className="rounded p-1 hover:bg-slate-100"><ChevronLeft size={18} /></button>
           <button aria-label="Siguiente" onClick={() => setCursor(shift(view, cursor, 1))} className="rounded p-1 hover:bg-slate-100"><ChevronRight size={18} /></button>

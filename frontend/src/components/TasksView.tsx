@@ -17,7 +17,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { getEmailContext, getTaskCounts, listCommitments, listTasks, updateTask } from "../api/client";
+import { getEmailContext, getTaskCounts, listCommitments, listTasks, updateCommitment, updateTask } from "../api/client";
 import { TONE_CLASS, deadlineLabel, deadlineTone } from "../lib/format";
 import { CaseChips, SourceLine } from "./shared";
 import { useUI } from "../store";
@@ -74,6 +74,7 @@ export default function TasksView({ mode }: { mode: "tasks" | "commitments" }) {
   const qc = useQueryClient();
   const { openEmail } = useUI();
   const [view, setView] = useState<View>("all");
+  const [cStatus, setCStatus] = useState<"pending" | "done" | "all">("pending");
   const [limit, setLimit] = useState(PAGE);
   const [search, setSearch] = useState("");
 
@@ -91,12 +92,12 @@ export default function TasksView({ mode }: { mode: "tasks" | "commitments" }) {
     refetchInterval: 60_000,
   });
   const commitsQ = useQuery({
-    queryKey: ["commitments", "pending"],
-    queryFn: () => listCommitments("pending"),
+    queryKey: ["commitments", cStatus],
+    queryFn: () => listCommitments(cStatus === "all" ? "" : cStatus),
     enabled: mode === "commitments",
   });
 
-  const emailIds = [...new Set([...(tasksQ.data ?? []).map((t) => t.email_id), ...(commitsQ.data ?? []).map((c) => c.email_id)])].sort();
+  const emailIds = [...new Set([...(tasksQ.data ?? []).map((t) => t.email_id), ...(commitsQ.data ?? []).map((c) => c.email_id)].filter((x): x is string => !!x))].sort();
   const ctxQ = useQuery({
     queryKey: ["email-context", emailIds.join(",")],
     queryFn: () => getEmailContext(emailIds),
@@ -109,6 +110,11 @@ export default function TasksView({ mode }: { mode: "tasks" | "commitments" }) {
   const taskMut = useMutation({
     mutationFn: (v: { id: string; status: "pending" | "done" | "dismissed" }) => updateTask(v.id, v.status),
     onSuccess: () => qc.invalidateQueries(),
+    onError: (e) => toast.error(`No se pudo actualizar: ${(e as Error).message}`),
+  });
+  const commitMut = useMutation({
+    mutationFn: (v: { id: string; status: "pending" | "done" }) => updateCommitment(v.id, v.status),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["commitments"] }),
     onError: (e) => toast.error(`No se pudo actualizar: ${(e as Error).message}`),
   });
 
@@ -243,6 +249,11 @@ export default function TasksView({ mode }: { mode: "tasks" | "commitments" }) {
                       <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 ${p.chip}`}>
                         <p.Icon size={11} /> {p.label}
                       </span>
+                      {t.source === "google" && (
+                        <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                          Google Tasks
+                        </span>
+                      )}
                       {t.task_type && (
                         <span className="rounded-full bg-sky-50 px-2 py-0.5 text-sky-700">
                           {TYPE_LABEL[t.task_type] ?? t.task_type}
@@ -254,7 +265,7 @@ export default function TasksView({ mode }: { mode: "tasks" | "commitments" }) {
                           {deadlineLabel(t.deadline)}
                         </span>
                       )}
-                      <CaseChips cases={ctx[t.email_id]?.cases} />
+                      {t.email_id && <CaseChips cases={ctx[t.email_id]?.cases} />}
                       {closed && t.completed_at && (
                         <span className="text-emerald-700">
                           Completada {new Date(t.completed_at).toLocaleDateString()}
@@ -262,19 +273,21 @@ export default function TasksView({ mode }: { mode: "tasks" | "commitments" }) {
                         </span>
                       )}
                     </div>
-                    {ctx[t.email_id] && <SourceLine from={ctx[t.email_id].from} subject={ctx[t.email_id].subject} receivedAt={ctx[t.email_id].received_at} excerpt={ctx[t.email_id].excerpt} />}
+                    {t.email_id && ctx[t.email_id] && <SourceLine from={ctx[t.email_id].from} subject={ctx[t.email_id].subject} receivedAt={ctx[t.email_id].received_at} excerpt={ctx[t.email_id].excerpt} />}
                   </div>
                   <div className="flex w-full shrink-0 flex-wrap items-center justify-start gap-2 sm:w-auto sm:justify-end">
-                    <button
-                      data-testid="task-open-email"
-                      onClick={() => openEmail(t.email_id)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      Ver correo
-                    </button>
-                    {!closed && t.task_type === "reply" && (
+                    {t.email_id && (
                       <button
-                        onClick={() => openEmail(t.email_id, "reply")}
+                        data-testid="task-open-email"
+                        onClick={() => openEmail(t.email_id as string)}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        Ver correo
+                      </button>
+                    )}
+                    {!closed && t.email_id && t.task_type === "reply" && (
+                      <button
+                        onClick={() => openEmail(t.email_id as string, "reply")}
                         className="inline-flex items-center gap-1 rounded-md bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500"
                       >
                         Redactar respuesta
@@ -312,17 +325,46 @@ export default function TasksView({ mode }: { mode: "tasks" | "commitments" }) {
           </button>
         )}
 
+        {mode === "commitments" && (
+          <div className="px-6 pt-3 flex flex-wrap items-center gap-2">
+            {([["pending", "Pendientes"], ["done", "Cumplidos"], ["all", "Todos"]] as const).map(([k, label]) => (
+              <button
+                key={k}
+                onClick={() => setCStatus(k)}
+                className={`rounded-full px-3 py-1 text-xs border transition ${
+                  cStatus === k
+                    ? "bg-slate-800 text-white border-slate-800"
+                    : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {mode === "commitments" &&
-          (commitsQ.data ?? []).map((c) => (
+          (commitsQ.data ?? []).map((c) => {
+            const fulfilled = c.status === "done";
+            return (
             <div key={c.id} className="flex flex-wrap items-start gap-3 rounded-lg border border-slate-200 bg-white p-3 sm:flex-nowrap">
-              <Handshake size={18} className="mt-0.5 shrink-0 text-indigo-500" aria-hidden />
+              <button
+                data-testid="commitment-toggle"
+                onClick={() => commitMut.mutate({ id: c.id, status: fulfilled ? "pending" : "done" })}
+                className={`mt-0.5 shrink-0 ${fulfilled ? "text-emerald-600" : "text-slate-400 hover:text-emerald-600"}`}
+                title={fulfilled ? "Reabrir compromiso" : "Marcar como cumplido"}
+                aria-label={fulfilled ? "Reabrir compromiso" : "Marcar como cumplido"}
+              >
+                {fulfilled ? <CheckSquare size={18} /> : <Square size={18} />}
+              </button>
               <div className="min-w-0 flex-1 basis-[12rem]">
-                <div className="break-words text-sm text-slate-800">
+                <div className={`break-words text-sm ${fulfilled ? "text-slate-400 line-through" : "text-slate-800"}`}>
                   <b>{c.who === "me" ? "Tú" : c.who === "sender" ? "Remitente" : c.who}</b>: {c.what}
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-                  {c.deadline && <span className={`rounded-full border px-2 py-0.5 ${TONE_CLASS[deadlineTone(c.deadline, now)]}`}>{deadlineTone(c.deadline, now) === "overdue" ? "Vencido · " : ""}{deadlineLabel(c.deadline)}</span>}
+                  {c.deadline && <span className={`rounded-full border px-2 py-0.5 ${fulfilled ? TONE_CLASS.none : TONE_CLASS[deadlineTone(c.deadline, now)]}`}>{!fulfilled && deadlineTone(c.deadline, now) === "overdue" ? "Vencido · " : ""}{deadlineLabel(c.deadline)}</span>}
                   <CaseChips cases={ctx[c.email_id]?.cases} />
+                  {fulfilled && <span className="text-emerald-700">Cumplido</span>}
                 </div>
                 {ctx[c.email_id] && <SourceLine from={ctx[c.email_id].from} subject={ctx[c.email_id].subject} receivedAt={ctx[c.email_id].received_at} excerpt={ctx[c.email_id].excerpt} />}
               </div>
@@ -334,7 +376,8 @@ export default function TasksView({ mode }: { mode: "tasks" | "commitments" }) {
                 Ver correo
               </button>
             </div>
-          ))}
+            );
+          })}
 
         {mode === "commitments" && !loading && (commitsQ.data ?? []).length === 0 && (
           <Empty icon={<Handshake size={26} />} text="Aún no hay compromisos registrados." />
