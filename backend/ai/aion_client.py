@@ -61,6 +61,8 @@ class AIONBrainClient:
 
         task_type routes cost/quality:
           simple | medium | complex | critical | search | embedding | classification
+        tool_scope lists the tools AION Brain may run for this prompt. The default is none:
+        prompts here carry email text, which must not choose or feed any tool.
         Returns a dict with at least {"text": str} plus provider metadata.
         """
         try:
@@ -119,6 +121,7 @@ class AIONBrainClient:
             "taskType": task_type,
             "userId": kwargs.get("user_id", "chatita-mail"),
             "priority": kwargs.get("priority", "P2"),
+            "toolScope": list(kwargs.get("tool_scope") or []),
         }
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             resp = await client.post(
@@ -131,7 +134,8 @@ class AIONBrainClient:
     async def _orchestrate_stdio(
         self, prompt: str, task_type: str, **kwargs: Any
     ) -> dict[str, Any]:
-        args = {"query": prompt, "taskType": task_type, **kwargs}
+        tool_scope = list(kwargs.pop("tool_scope", None) or [])
+        args = {"query": prompt, "taskType": task_type, "toolScope": tool_scope, **kwargs}
         result = await self._call_mcp_tool("aion_orchestrate", args)
         return self._normalize(result)
 
